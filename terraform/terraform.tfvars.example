@@ -1,0 +1,13 @@
+# Copy this file to terraform.tfvars (ignored by Git) and fill in your values before applying.
+aws_region          = "us-east-1"
+project_name        = "wisecow"
+environment         = "assessment"
+enable_nat_gateway  = true
+node_instance_types = ["t3.medium"]
+node_desired_size   = 2
+create_ecr          = true
+ecr_repository_name = "wisecow"
+
+# Required for GitHub Actions OIDC IAM Role creation (format: "your-github-username/your-private-repo")
+github_repository = ""
+github_branch     = "main"

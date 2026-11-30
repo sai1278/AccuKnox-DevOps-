@@ -1,0 +1,21 @@
+# Set default behavior to normalize text files and enforce LF line endings
+* text=auto eol=lf
+
+# Explicitly enforce LF line endings for shell scripts, containers, Kubernetes, IaC, and docs
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.tf text eol=lf
+*.tfvars text eol=lf
+*.md text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+# Ensure binary assets (e.g., screenshots for documentation) are never modified
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary

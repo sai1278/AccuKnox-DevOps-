@@ -1,0 +1,134 @@
+name: Wisecow CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Minimum permissions required: OIDC token minting + repository read access
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY || 'wisecow' }}
+  EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME || 'wisecow-eks' }}
+  K8S_NAMESPACE: ${{ vars.K8S_NAMESPACE || 'wisecow' }}
+
+jobs:
+  validate-and-build:
+    name: Validate Scripts, Manifests & Build Image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate shell script syntax
+        run: |
+          bash -n wisecow.sh
+          for script in scripts/*.sh; do
+            if [ -f "$script" ]; then
+              bash -n "$script"
+            fi
+          done
+
+      - name: Validate Kubernetes manifests with kubeconform
+        uses: docker://ghcr.io/yannh/kubeconform:latest
+        with:
+          args: -summary -strict -verbose k8s/
+
+      - name: Build Docker image for validation
+        run: |
+          docker build -t wisecow:${{ github.sha }} .
+
+      - name: Smoke test Wisecow container
+        run: |
+          docker run -d --name wisecow-ci-test -p 4499:4499 wisecow:${{ github.sha }}
+          sleep 2
+          curl -fsS --retry 3 --retry-delay 1 http://127.0.0.1:4499 | grep -q "<pre>"
+          docker logs wisecow-ci-test
+          docker rm -f wisecow-ci-test
+
+  deploy-to-eks:
+    name: Push to ECR & Deploy to Amazon EKS
+    needs: validate-and-build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify required AWS OIDC role secret is configured
+        run: |
+          if [ -z "${{ secrets.AWS_ROLE_ARN }}" ]; then
+            echo "::error::Missing repository secret AWS_ROLE_ARN. Configure IAM OIDC role ARN before deploying."
+            exit 1
+          fi
+
+      - name: Authenticate to AWS via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push uniquely tagged image to Amazon ECR
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          IMAGE_URI="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+          docker build -t "${IMAGE_URI}" .
+          docker push "${IMAGE_URI}"
+          echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure kubectl for Amazon EKS
+        run: |
+          aws eks update-kubeconfig --region "${AWS_REGION}" --name "${EKS_CLUSTER_NAME}"
+
+      - name: Deploy updated Kubernetes manifests to EKS
+        env:
+          IMAGE_URI: ${{ steps.build-image.outputs.image_uri }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+          ACM_CERTIFICATE_ARN: ${{ secrets.ACM_CERTIFICATE_ARN }}
+        run: |
+          # Note: The 'wisecow' Namespace is created once during cluster bootstrap so this
+          # CI role can follow least-privilege namespace-scoped RBAC inside 'wisecow'.
+          sed "s|<AWS_ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/wisecow:<IMAGE_TAG>|${IMAGE_URI}|g" k8s/deployment.yaml | kubectl apply -f -
+          kubectl apply -f k8s/service.yaml
+
+          # Apply Ingress only when both domain and ACM certificate ARN are configured
+          if [ -n "${APP_DOMAIN}" ] && [ -n "${ACM_CERTIFICATE_ARN}" ]; then
+            sed -e "s|<APP_DOMAIN>|${APP_DOMAIN}|g" \
+                -e "s|<ACM_CERTIFICATE_ARN>|${ACM_CERTIFICATE_ARN}|g" \
+                k8s/ingress.yaml | kubectl apply -f -
+          else
+            echo "Skipping k8s/ingress.yaml: set vars.APP_DOMAIN and secrets.ACM_CERTIFICATE_ARN to manage ALB Ingress via CI."
+          fi
+
+      - name: Wait for Kubernetes rollout to complete
+        run: |
+          kubectl rollout status deployment/wisecow -n "${K8S_NAMESPACE}" --timeout=180s
+
+      - name: Report deployment status
+        if: always()
+        run: |
+          {
+            echo "## Wisecow Deployment Report"
+            echo "- **Commit:** \`${{ github.sha }}\`"
+            echo "- **Image:** \`${{ steps.build-image.outputs.image_uri }}\`"
+            echo "- **Cluster:** \`${EKS_CLUSTER_NAME}\` (${AWS_REGION})"
+            echo "- **Outcome:** \`${{ job.status }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          kubectl get pods,svc,ingress -n "${K8S_NAMESPACE}" || true

@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: wisecow
+  namespace: wisecow
+  labels:
+    app.kubernetes.io/name: wisecow
+    app.kubernetes.io/component: web
+spec:
+  # ClusterIP works with AWS Load Balancer Controller target-type: ip (direct Pod IP routing).
+  # If switching to target-type: instance, change type to NodePort.
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: wisecow
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

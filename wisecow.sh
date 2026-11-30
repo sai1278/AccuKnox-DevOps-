@@ -7,7 +7,7 @@ rm -f $RSPFILE
 mkfifo $RSPFILE
 
 get_api() {
-	read line
+	read -t 5 line || true
 	echo $line
 }
 
@@ -16,17 +16,19 @@ handleRequest() {
 	get_api
 	mod=`fortune`
 
-cat <<EOF > $RSPFILE
-HTTP/1.1 200
-
-
-<pre>`cowsay $mod`</pre>
-EOF
+	{
+		printf 'HTTP/1.1 200 OK\r\n'
+		printf 'Content-Type: text/html; charset=utf-8\r\n'
+		printf 'Connection: close\r\n'
+		printf '\r\n'
+		printf '<pre>%s</pre>\n' "$(cowsay $mod)"
+	} > "$RSPFILE"
 }
 
 prerequisites() {
 	command -v cowsay >/dev/null 2>&1 &&
-	command -v fortune >/dev/null 2>&1 || 
+	command -v fortune >/dev/null 2>&1 &&
+	command -v nc >/dev/null 2>&1 || 
 		{ 
 			echo "Install prerequisites."
 			exit 1

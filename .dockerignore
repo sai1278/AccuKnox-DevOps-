@@ -1,0 +1,27 @@
+# Exclude Git metadata and local files from Docker build context
+.git
+.gitignore
+.gitattributes
+.dockerignore
+
+# Exclude non-runtime DevOps folders and docs
+.github
+k8s
+terraform
+scripts
+*.md
+LICENSE
+
+# Exclude runtime artifacts, secrets, and editor files
+response
+.env
+.env.*
+*.log
+*.tmp
+*.pem
+*.key
+*.crt
+*.png
+*.jpg
+.vscode
+.idea

@@ -1,0 +1,40 @@
+# Wisecow runtime artifacts (named pipe created when executed locally)
+response
+
+# Environment variables, certificates, and sensitive local files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+kubeconfig*
+*credentials*.json
+
+# Terraform local state and cache directories (if Terraform is used for EKS)
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Temporary files and script logs
+*.log
+*.tmp
+*.bak
+
+# OS and IDE/Editor metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo

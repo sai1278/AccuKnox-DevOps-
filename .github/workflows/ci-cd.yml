@@ -8,10 +8,15 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      deploy_to_aws:
+        description: "Set to true to push to Amazon ECR and deploy to Amazon EKS (disabled by default)"
+        required: false
+        type: boolean
+        default: false
 
-# Minimum permissions required: OIDC token minting + repository read access
+# Default least-privilege workflow permissions for CI runs
 permissions:
-  id-token: write
   contents: read
 
 env:
@@ -58,8 +63,12 @@ jobs:
   deploy-to-eks:
     name: Push to ECR & Deploy to Amazon EKS
     needs: validate-and-build
-    if: github.event_name != 'pull_request'
+    # Disabled for normal pushes/PRs and default manual runs; runs ONLY on manual dispatch with deploy_to_aws=true
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_to_aws == true
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
 
     steps:
       - name: Checkout repository
